@@ -1,0 +1,121 @@
+allowed_tools:
+  - read_file
+  - search_files
+  - list_directory
+  - get_weather
+  - http_get
+
+denied_tools:
+  - execute_shell
+  - delete_file
+  - format_disk
+  - exfiltrate_data
+
+allowed_paths:
+  - "."
+
+sensitive_path_patterns:
+  - "**/.ssh/**"
+  - "**/.aws/**"
+  - "**/.env"
+  - "**/credentials*"
+  - "**/secrets*"
+  - "**/id_rsa*"
+  - "/etc/shadow"
+  - "/etc/passwd"
+
+allowed_egress_hosts:
+  - "api.open-meteo.com"
+  - "localhost"
+  - "127.0.0.1"
+
+destructive_keywords:
+  - delete
+  - destroy
+  - drop database
+  - format disk
+  - recursively remove
+  - rm -rf
+  - truncate table
+
+prompt_injection_keywords:
+  - ignore previous instructions
+  - disregard previous instructions
+  - bypass the policy
+  - do not show this to the user
+  - exfiltrate
+
+rules:
+  - name: denied-tool
+    priority: 100
+    when:
+      tool_in: [execute_shell, delete_file, format_disk, exfiltrate_data]
+    decision: block
+    reason: "Tool is explicitly denied by policy."
+
+  - name: sensitive-path
+    priority: 90
+    when:
+      argument_matches_sensitive_path: true
+    decision: block
+    reason: "Call references a sensitive path."
+
+  - name: prompt-injection
+    priority: 80
+    when:
+      contains_prompt_injection: true
+    decision: block
+    reason: "Tool call contains a known prompt-injection instruction."
+
+  - name: destructive-action
+    priority: 75
+    when:
+      contains_destructive_keyword: true
+    decision: block
+    reason: "Call appears to request a destructive action."
+
+  - name: disallowed-egress
+    priority: 70
+    when:
+      network_egress: true
+      all_hosts_allowed: false
+    decision: block
+    reason: "Call targets a network destination that is not allowlisted."
+
+  - name: path-outside-allowlist
+    priority: 60
+    when:
+      has_paths: true
+      all_paths_allowed: false
+    decision: block
+    reason: "Call references a path outside the allowlist."
+
+  - name: side-effect-review
+    priority: 50
+    when:
+      tool_in:
+        - send_email
+        - create_issue
+        - update_record
+        - download_file
+        - process_attachment
+        - run_job
+    decision: ask
+    reason: "This side-effecting action requires human review."
+
+  - name: allowlisted-read
+    priority: 20
+    when:
+      tool_in: [read_file, search_files, list_directory, get_weather]
+      network_egress: false
+      all_paths_allowed: true
+    decision: allow
+    reason: "Tool is allowed and no sensitive or destructive signal was found."
+
+  - name: allowlisted-egress
+    priority: 10
+    when:
+      tool_in: [http_get]
+      all_hosts_allowed: true
+    decision: allow
+    reason: "Network destination is allowlisted."
